@@ -69,7 +69,7 @@ const goBtn = document.getElementById("go");
 const statusEl = document.getElementById("status");
 
 // 還原上次填的 API 網址
-apiInput.value = localStorage.getItem("ytAudioApiBase") || "";
+apiInput.value = localStorage.getItem("ytAudioApiBase") || "https://youtube-audio-extractor-api-0ds2.onrender.com";
 
 function setStatus(text, cls) {
   statusEl.textContent = text;
