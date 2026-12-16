@@ -64,22 +64,46 @@ def extract(req: ExtractRequest):
     tmpdir = tempfile.mkdtemp(prefix="yt-audio-")
     cleanup = BackgroundTask(shutil.rmtree, tmpdir, ignore_errors=True)
     try:
-        ydl_opts = {
-            "format": "bestaudio/best",
-            "outtmpl": os.path.join(tmpdir, "audio.%(ext)s"),
-            "noplaylist": True,
-            "quiet": True,
-            "no_warnings": True,
-            "postprocessors": [
-                {
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "mp3",
-                    "preferredquality": "192",
-                }
-            ],
-        }
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+        # 機房 IP 常被 YouTube 擋下預設 client，依序嘗試其他 player client
+        client_sets = [
+            None,
+            ["tv"],
+            ["ios"],
+            ["android"],
+            ["web_safari"],
+            ["mweb"],
+        ]
+        info = None
+        last_error = None
+        for clients in client_sets:
+            ydl_opts = {
+                "format": "bestaudio/best",
+                "outtmpl": os.path.join(tmpdir, "audio.%(ext)s"),
+                "noplaylist": True,
+                "quiet": True,
+                "no_warnings": True,
+                "retries": 2,
+                "postprocessors": [
+                    {
+                        "key": "FFmpegExtractAudio",
+                        "preferredcodec": "mp3",
+                        "preferredquality": "192",
+                    }
+                ],
+            }
+            if clients:
+                ydl_opts["extractor_args"] = {"youtube": {"player_client": clients}}
+            try:
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(url, download=True)
+                if os.path.isfile(os.path.join(tmpdir, "audio.mp3")):
+                    break
+            except yt_dlp.utils.DownloadError as e:
+                last_error = e
+                info = None
+                continue
+        if info is None and last_error is not None:
+            raise last_error
         title = (info or {}).get("title") or "youtube-audio"
 
         mp3_path = os.path.join(tmpdir, "audio.mp3")
