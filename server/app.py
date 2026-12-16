@@ -52,7 +52,7 @@ def safe_filename(title: str) -> str:
 
 @app.get("/")
 def health():
-    return {"status": "ok", "service": "youtube-audio-extractor"}
+    return {"status": "ok", "service": "youtube-audio-extractor", "version": 3}
 
 
 @app.post("/api/extract")
