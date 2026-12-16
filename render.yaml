@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: youtube-audio-extractor-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /

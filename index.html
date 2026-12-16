@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouTube 音訊取出工具</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 55%, #0f3460 100%);
+    color: #f5f5f5; padding: 20px;
+  }
+  .card {
+    width: 100%; max-width: 560px; background: rgba(255,255,255,.06);
+    border: 1px solid rgba(255,255,255,.14); border-radius: 16px; padding: 28px 24px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.45); backdrop-filter: blur(6px);
+  }
+  h1 { margin: 0 0 6px; font-size: 1.5rem; }
+  .sub { margin: 0 0 22px; color: #c9d4e8; font-size: .95rem; line-height: 1.5; }
+  label { display: block; font-size: .9rem; color: #c9d4e8; margin: 16px 0 6px; }
+  input[type="url"], input[type="text"] {
+    width: 100%; padding: 12px 14px; font-size: 1rem; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.35); color: #fff;
+    outline: none;
+  }
+  input:focus { border-color: #e94560; }
+  .hint { font-size: .8rem; color: #93a5c4; margin-top: 6px; line-height: 1.5; }
+  button {
+    width: 100%; margin-top: 22px; padding: 14px; font-size: 1.05rem; font-weight: 700;
+    border: 0; border-radius: 10px; cursor: pointer; color: #fff;
+    background: #e94560; transition: background .15s, opacity .15s;
+  }
+  button:hover:not(:disabled) { background: #d13350; }
+  button:disabled { opacity: .55; cursor: wait; }
+  #status { margin-top: 18px; font-size: .95rem; line-height: 1.6; min-height: 1.6em; word-break: break-word; }
+  #status.ok { color: #7be495; }
+  #status.err { color: #ff8fa3; }
+  #status.busy { color: #ffd479; }
+  .note { margin-top: 22px; font-size: .8rem; color: #93a5c4; line-height: 1.6;
+          border-top: 1px solid rgba(255,255,255,.12); padding-top: 14px; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>🎵 YouTube 音訊取出工具</h1>
+  <p class="sub">貼上 YouTube 影片網址，自動取出聲音並下載成 MP3 檔案到你的裝置。</p>
+
+  <label for="url">YouTube 影片網址</label>
+  <input id="url" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false">
+
+  <label for="api">後端 API 網址</label>
+  <input id="api" type="text" placeholder="https://your-backend.onrender.com" autocomplete="off" spellcheck="false">
+  <div class="hint">本頁是靜態網站，實際下載與轉檔由後端 API 完成（部署方式見專案 README）。API 網址會記在這台裝置的瀏覽器裡，下次不用重填。</div>
+
+  <button id="go" type="button">取出 MP3 並下載</button>
+  <div id="status" role="status" aria-live="polite"></div>
+
+  <p class="note">請僅下載你自己有權利使用的內容（例如自己的影片、已取得授權或授權允許下載的內容），並遵守 YouTube 服務條款與著作權法規。</p>
+</main>
+
+<script>
+"use strict";
+const urlInput = document.getElementById("url");
+const apiInput = document.getElementById("api");
+const goBtn = document.getElementById("go");
+const statusEl = document.getElementById("status");
+
+// 還原上次填的 API 網址
+apiInput.value = localStorage.getItem("ytAudioApiBase") || "";
+
+function setStatus(text, cls) {
+  statusEl.textContent = text;
+  statusEl.className = cls || "";
+}
+
+function isYouTubeUrl(value) {
+  try {
+    const u = new URL(value);
+    const host = u.hostname.replace(/^(www\.|m\.|music\.)/, "");
+    if (host === "youtu.be") return u.pathname.length > 1;
+    if (host === "youtube.com") {
+      return u.pathname === "/watch" || u.pathname.startsWith("/shorts/") ||
+             u.pathname.startsWith("/live/") || u.pathname.startsWith("/embed/");
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
+function filenameFromResponse(res) {
+  const cd = res.headers.get("Content-Disposition") || "";
+  const star = cd.match(/filename\*=UTF-8''([^;]+)/i);
+  if (star) { try { return decodeURIComponent(star[1]); } catch (_) {} }
+  const plain = cd.match(/filename="?([^";]+)"?/i);
+  if (plain) return plain[1];
+  return "youtube-audio.mp3";
+}
+
+async function extract() {
+  const url = urlInput.value.trim();
+  const api = apiInput.value.trim().replace(/\/+$/, "");
+
+  if (!url) { setStatus("請先貼上 YouTube 影片網址。", "err"); urlInput.focus(); return; }
+  if (!isYouTubeUrl(url)) { setStatus("這不是有效的 YouTube 網址，請確認後再試（支援 youtube.com 與 youtu.be）。", "err"); return; }
+  if (!api) { setStatus("請先填後端 API 網址（部署方式見專案 README）。", "err"); apiInput.focus(); return; }
+  try { new URL(api); } catch (_) { setStatus("後端 API 網址格式不正確。", "err"); return; }
+
+  localStorage.setItem("ytAudioApiBase", api);
+  goBtn.disabled = true;
+  setStatus("處理中：後端正在下載音訊並轉成 MP3，長影片可能需要一兩分鐘，請稍候…", "busy");
+
+  try {
+    const res = await fetch(api + "/api/extract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: url })
+    });
+    if (!res.ok) {
+      let msg = "後端回應錯誤（HTTP " + res.status + "）";
+      try {
+        const data = await res.json();
+        if (data && data.detail) msg = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+      } catch (_) {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const filename = filenameFromResponse(res);
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+    setStatus("完成！MP3 已開始下載：" + filename, "ok");
+  } catch (err) {
+    const hint = (err instanceof TypeError)
+      ? "（連不到後端，請確認 API 網址正確、後端已啟動，且前端是 https 時後端也要是 https）"
+      : "";
+    setStatus("失敗：" + err.message + hint, "err");
+  } finally {
+    goBtn.disabled = false;
+  }
+}
+
+goBtn.addEventListener("click", extract);
+urlInput.addEventListener("keydown", (e) => { if (e.key === "Enter") extract(); });
+apiInput.addEventListener("keydown", (e) => { if (e.key === "Enter") extract(); });
+</script>
+</body>
+</html>
